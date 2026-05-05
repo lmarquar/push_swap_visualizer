@@ -121,30 +121,6 @@ def compute_disorder_percent(values: list[int]) -> float:
     return (mistakes * 100.0) / total_pairs
 
 
-def build_values_for_max_disorder(source_values: list[int], max_disorder_percent: float) -> tuple[list[int], float]:
-    values = sorted(source_values)
-    size = len(values)
-    if size < 2:
-        return values, 0.0
-
-    total_pairs = size * (size - 1) // 2
-    max_inversions = int((max_disorder_percent * total_pairs) / 100.0)
-    if max_inversions <= 0:
-        return values, 0.0
-
-    lower_target = max(1, int(max_inversions * 0.7))
-    target_inversions = random.randint(lower_target, max_inversions)
-
-    ranks: list[int] = []
-    remaining = target_inversions
-    for rank in range(size - 1, -1, -1):
-        shift = min(remaining, len(ranks))
-        ranks.insert(shift, rank)
-        remaining -= shift
-
-    reordered = [values[index] for index in ranks]
-    return reordered, compute_disorder_percent(reordered)
-
 
 def op_swap(stack: list[int]) -> None:
     if len(stack) >= 2:
@@ -497,8 +473,8 @@ class PushSwapVisualizer:
         ).grid(row=1, column=2, padx=4, pady=4, sticky="we")
         Button(
             actions,
-            text="Shuffle",
-            command=self.shuffle_values,
+            text="Disorder <20%",
+            command=lambda: self.generate_disorder_values(0.14, 0.20),
             bg=BG_ACCENT_ALT,
             fg=FG_LIGHT,
             activebackground="#20897e",
@@ -506,13 +482,11 @@ class PushSwapVisualizer:
             relief="flat",
             padx=14,
             pady=8,
-        ).grid(
-            row=2, column=0, padx=4, pady=8, sticky="we"
-        )
+        ).grid(row=2, column=0, padx=4, pady=8, sticky="we")
         Button(
             actions,
-            text="Disorder <20%",
-            command=lambda: self.generate_disorder_values(20.0),
+            text="Disorder <50%",
+            command=lambda: self.generate_disorder_values(0.35, 0.50),
             bg=BG_ACCENT_ALT,
             fg=FG_LIGHT,
             activebackground="#20897e",
@@ -523,8 +497,8 @@ class PushSwapVisualizer:
         ).grid(row=2, column=1, padx=4, pady=8, sticky="we")
         Button(
             actions,
-            text="Disorder <50%",
-            command=lambda: self.generate_disorder_values(50.0),
+            text="Disorder 70-100%",
+            command=lambda: self.generate_disorder_values(0.70, 1.00),
             bg=BG_ACCENT_ALT,
             fg=FG_LIGHT,
             activebackground="#20897e",
@@ -533,6 +507,7 @@ class PushSwapVisualizer:
             padx=14,
             pady=8,
         ).grid(row=2, column=2, padx=4, pady=8, sticky="we")
+
         Button(
             actions,
             text="make re",
@@ -805,7 +780,7 @@ class PushSwapVisualizer:
         self.values_var.set(" ".join(str(v) for v in values))
         self._set_status_text("Shuffled current values.")
 
-    def generate_disorder_values(self, max_disorder_percent: float) -> None:
+    def generate_disorder_values(self, lo: float, hi: float) -> None:
         try:
             values = parse_values(self.values_var.get())
         except ValueError:
@@ -814,10 +789,22 @@ class PushSwapVisualizer:
                 "Enter a valid unique value list first so the visualizer can preserve its size.",
             )
             return
-        generated, actual_disorder = build_values_for_max_disorder(values, max_disorder_percent)
+        n = len(values)
+        script = SCRIPT_DIR.parent / "pushswap-disorder" / "bench_disorder.py"
+        result = subprocess.run(
+            [sys.executable, str(script), "--gen", "-d", f"{lo}-{hi}", "-n", str(n)],
+            capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            messagebox.showerror("Generation failed", result.stderr.strip())
+            return
+        indices = list(map(int, result.stdout.strip().split()))
+        sorted_vals = sorted(values)
+        generated = [sorted_vals[i] for i in indices]
+        actual_disorder = compute_disorder_percent(generated)
         self.values_var.set(" ".join(str(v) for v in generated))
         self._set_status_text(
-            f"Generated {len(generated)} values at {actual_disorder:.2f}% disorder (< {max_disorder_percent:.0f}%)."
+            f"Generated {n} values at {actual_disorder:.2f}% disorder ({lo*100:.0f}-{hi*100:.0f}%)."
         )
 
     def use_gradient_preset(self) -> None:
